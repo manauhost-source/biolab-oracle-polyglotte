@@ -1,0 +1,225 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BioLab Tunisia — Cockpit Tri-Bases (Oracle + MongoDB + Redis)</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #f1f5f9; margin: 0; padding: 20px; color: #0f172a; }
+    header { background: linear-gradient(90deg, #0f172a, #0f766e); color: white; padding: 18px 22px; border-radius: 10px; display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
+    header h1 { margin: 0; font-size: 1.3rem; }
+    .badges span { background: rgba(255,255,255,0.15); padding: 5px 10px; border-radius: 20px; font-size: 0.8rem; margin-left: 6px; font-weight: 600; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); gap: 16px; margin-top: 18px; }
+    .card { background: white; padding: 18px; border-radius: 10px; box-shadow: 0 2px 8px rgba(0,0,0,0.06); }
+    h3 { margin-top: 0; color: #0f766e; border-bottom: 2px solid #f1f5f9; padding-bottom: 8px; font-size: 1.05rem; }
+    label { display: block; font-size: 0.82rem; font-weight: 600; color: #475569; margin-top: 8px; }
+    input, select, textarea { width: 100%; padding: 8px 10px; margin-top: 4px; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 0.9rem; }
+    button { background: #0f766e; color: white; border: none; padding: 10px 14px; border-radius: 6px; cursor: pointer; font-weight: 600; margin-top: 10px; width: 100%; transition: opacity 0.2s; }
+    button:hover { opacity: 0.9; }
+    button.warn { background: #b45309; }
+    button.blue { background: #1e3a8a; }
+    .log { background: #0f172a; color: #38bdf8; padding: 11px; border-radius: 6px; font-family: monospace; font-size: 12px; margin-top: 10px; white-space: pre-wrap; line-height: 1.45; }
+    .item { border-left: 3px solid #0f766e; padding: 6px 10px; background: #f8fafc; margin-top: 8px; border-radius: 0 6px 6px 0; font-size: 0.88rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>BioLab Tunisia — Cockpit Tri-Bases</h1>
+    <div class="badges">
+      <span>Oracle SQL / PL/SQL</span>
+      <span>MongoDB Atlas (BSON)</span>
+      <span>Redis Cloud (RAM)</span>
+    </div>
+  </header>
+
+  <div class="grid">
+    <!-- CARTE 1 -->
+    <div class="card">
+      <h3>1. Catalogue Analyses (Redis Cache-Aside + MongoDB)</h3>
+      <button class="blue" onclick="chargerCatalogue()">Charger Catalogue (Mesurer Cache Miss vs Hit)</button>
+      <div id="logCache" class="log">Cliquez 2 fois pour observer MISS (MongoDB) -> HIT (Redis RAM)...</div>
+      <div id="listeAnalyses"></div>
+    </div>
+
+    <!-- CARTE 2 -->
+    <div class="card">
+      <h3>2. Admission Patient &amp; Prélèvement (Oracle PL/SQL)</h3>
+      <label>Patient enregistré dans Oracle (PATIENT_LABO)</label>
+      <select id="idPatient">
+        <option value="1001">ID 1001 — Sonia Ben Mahmoud (CNAM - Ticket 30%)</option>
+        <option value="1002">ID 1002 — Karim Trabelsi (PRIVÉ - 100%)</option>
+      </select>
+      <label>Analyse demandée</label>
+      <select id="selAnalyse">
+        <option value="ANA_NFS_01">ANA_NFS_01 — NFS (25 DT)</option>
+        <option value="ANA_GLY_02">ANA_GLY_02 — Bilan Glycémique &amp; HbA1c (35 DT)</option>
+        <option value="ANA_VITD_03">ANA_VITD_03 — Dosage Vitamine D3 (65 DT)</option>
+      </select>
+      <label>Niveau d'urgence (Score Redis Sorted Set)</label>
+      <select id="selUrgence">
+        <option value="1">Priorité 1 — Bilan standard</option>
+        <option value="3">Priorité 3 — Patient à jeun / Pré-opératoire</option>
+        <option value="5">Priorité 5 — URGENCE VITALE</option>
+      </select>
+      <button onclick="creerPrelevement()">Enregistrer Prélèvement (Oracle PL/SQL + Redis)</button>
+      <div id="logPrel" class="log">En attente d'admission...</div>
+    </div>
+
+    <!-- CARTE 3 -->
+    <div class="card">
+      <h3>3. Validation Biologiste (Redis Lock + MongoDB BSON)</h3>
+      <label>N° Dossier à valider</label>
+      <input id="dosRef" placeholder="Ex: DOS_123456 (rempli auto à l'étape 2)">
+      <label>Biologiste responsable</label>
+      <input id="bioNom" value="Dr. Rim Karray">
+      <button class="warn" onclick="verrouillerDossier()">1. Verrouiller Dossier 5 min (Redis SET NX EX 300)</button>
+      <label>Résultats polymorphes (Document JSON / BSON)</label>
+      <textarea id="valJson" rows="3">{"Hemoglobine_g_dL": 14.2, "Leucocytes_mm3": 6800, "Plaquettes_mm3": 245000}</textarea>
+      <input id="conclusionTxt" value="Bilan hématologique conforme aux valeurs de référence.">
+      <button onclick="validerResultats()">2. Publier Résultats BSON (MongoDB + Oracle + Redis)</button>
+      <div id="logBio" class="log">Verrouillez puis publiez le compte-rendu d'analyse...</div>
+    </div>
+
+    <!-- CARTE 4 -->
+    <div class="card">
+      <h3>4. Supervision : Bilan Oracle SQL &amp; Urgences Redis</h3>
+      <button class="blue" onclick="chargerBilanOracle()">Exécuter Requête Analytique Oracle (JOIN + RANK)</button>
+      <div id="logOracle" class="log">Cliquez pour interroger Oracle Database...</div>
+      <button class="warn" onclick="chargerUrgences()" style="margin-top:12px;">File Prioritaire Paillasse (Redis ZREVRANGE)</button>
+      <div id="logUrgences" class="log">Aucun échantillon en file...</div>
+      <button onclick="lireVueMaterialisee(false)" style="margin-top:8px;">Lire Vue Matérialisée Oracle (MV_BILAN)</button>
+<button class="blue" onclick="lireVueMaterialisee(true)" style="margin-top:6px;">Synchroniser Vue Matérialisée (DBMS_MVIEW.REFRESH)</button>
+<button class="warn" onclick="testerUnwindMongo()" style="margin-top:6px;">Déplier Paramètres BSON (MongoDB $unwind)</button>
+<div id="logExam" class="log">Testez ici les notions ..</div>
+
+    </div>
+  </div>
+
+  <script>
+    async function chargerCatalogue() {
+      const r = await fetch('/api/catalogue');
+      const d = await r.json();
+      if (!d.ok) {
+        document.getElementById('logCache').innerText = d.error;
+        return;
+      }
+      document.getElementById('logCache').innerText = '[' + d.source + '] Temps: ' + d.ms + ' ms | TTL: ' + d.ttl + 's';
+      document.getElementById('listeAnalyses').innerHTML = d.analyses.map(function(a) {
+        return '<div class="item"><b>' + a.nom + '</b> (' + a.categorie + ') — <b>' + a.prix_tnd + ' DT</b><br>' +
+               '<small>Paramètres BSON : ' + a.parametres_mesures.join(', ') + '</small></div>';
+      }).join('');
+    }
+
+    async function creerPrelevement() {
+      const r = await fetch('/api/prelevement', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          idPatient: document.getElementById('idPatient').value,
+          codeAnalyse: document.getElementById('selAnalyse').value,
+          urgenceScore: document.getElementById('selUrgence').value
+        })
+      });
+      const d = await r.json();
+      if (d.ok) {
+        document.getElementById('dosRef').value = d.numDossier;
+        document.getElementById('logPrel').innerText = 'Dossier créé : ' + d.numDossier + '\n' + d.etapes.join('\n');
+        chargerUrgences();
+        chargerBilanOracle();
+      } else {
+        document.getElementById('logPrel').innerText = 'Erreur : ' + d.error;
+      }
+    }
+
+    async function verrouillerDossier() {
+      const r = await fetch('/api/lock-dossier', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          numDossier: document.getElementById('dosRef').value,
+          biologiste: document.getElementById('bioNom').value
+        })
+      });
+      const d = await r.json();
+      document.getElementById('logBio').innerText = d.ok ? d.message : d.error;
+    }
+
+    async function validerResultats() {
+      let parsed = {};
+      try {
+        parsed = JSON.parse(document.getElementById('valJson').value);
+      } catch (e) {
+        alert('Format JSON invalide dans les valeurs mesurées.');
+        return;
+      }
+      const r = await fetch('/api/resultats', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          numDossier: document.getElementById('dosRef').value,
+          biologiste: document.getElementById('bioNom').value,
+          valeursMesurees: parsed,
+          conclusion: document.getElementById('conclusionTxt').value
+        })
+      });
+      const d = await r.json();
+      document.getElementById('logBio').innerText = d.ok ? d.message : d.error;
+      chargerBilanOracle();
+    }
+
+    async function chargerUrgences() {
+      const r = await fetch('/api/urgences');
+      const d = await r.json();
+      document.getElementById('logUrgences').innerText = d.file && d.file.length
+        ? d.file.map(function(item, i) { return '#' + (i + 1) + ' [Priorité ' + item.score + '/5] ' + item.value; }).join('\n')
+        : 'File prioritaire vide.';
+    }
+
+    async function chargerBilanOracle() {
+      const r = await fetch('/api/bilan-oracle');
+      const d = await r.json();
+      if (!d.ok) {
+        document.getElementById('logOracle').innerText = d.error;
+        return;
+      }
+      document.getElementById('logOracle').innerText = d.bilan && d.bilan.length
+        ? d.bilan.map(function(b, i) {
+            const cat = b.CATEGORIE || b.categorie || 'Catégorie';
+            const caisse = b.CAISSE_SOCIALE || b.caisse_sociale || 'CNAM/Privé';
+            const nb = b.NB_ANALYSES || b.nb_analyses || 0;
+            const brut = b.CA_BRUT ?? b.CHIFFRE_AFFAIRES_BRUT ?? b.TOTAL_BRUT ?? 0;
+            const pat = b.CA_PATIENT ?? b.ENCAISSEMENT_PATIENT ?? b.TOTAL_PATIENT ?? 0;
+            return 'Rang #' + (i + 1) + ' | ' + cat + ' (' + caisse + ') : ' +
+                   nb + ' dossier(s) | Brut: ' + brut + ' DT | Patient: ' + pat + ' DT';
+          }).join('\n')
+        : 'Aucune facture enregistrée dans Oracle Database.';
+    }
+async function lireVueMaterialisee(doRefresh) {
+  const r = await fetch('/api/vue-materialisee?refresh=' + (doRefresh ? '1' : '0'));
+  const d = await r.json();
+  if (!d.ok) {
+    document.getElementById('logExam').innerText = d.error;
+    return;
+  }
+  const titre = doRefresh ? '[REFRESH COMPLET EXÉCUTÉ] ' : '[LECTURE SNAPSHOT MV] ';
+  document.getElementById('logExam').innerText = titre + '\n' + (d.rows.length
+    ? d.rows.map(function(row) {
+        return '• ' + row.CATEGORIE + ' : ' + row.NB_ANALYSES + ' analyses | Brut: ' + row.MASSE_BRUT_TND + ' DT | Moy: ' + row.TARIF_MOYEN_TND + ' DT';
+      }).join('\n')
+    : 'Vue matérialisée vide.');
+}
+
+async function testerUnwindMongo() {
+  const r = await fetch('/api/catalogue/parametres-unwind');
+  const d = await r.json();
+  document.getElementById('logExam').innerText = '[MongoDB $unwind] ' + d.totalParametres + ' paramètres dépliés :\n' +
+    d.details.map(function(p) { return '• ' + p.analyse + ' -> ' + p.parametre_unitaire; }).join('\n');
+}
+
+    chargerCatalogue();
+    chargerUrgences();
+    chargerBilanOracle();
+  </script>
+</body>
+</html>
+
